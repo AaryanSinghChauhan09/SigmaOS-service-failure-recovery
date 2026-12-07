@@ -1,164 +1,99 @@
-//! SigmaOS-service-failure-recovery — CLI over the persistent recovery store.
-//!
-//! Commands:
-//!   recovery add <id> <name> [kind] [detail]
-//!   recovery list
-//!   event add <id> <subject> [detail] [timestamp]
-//!   event list
-//!   stats
-//!
-//! Store location: `--store PATH`, `$SIGMAOS_SERVICE_FAILURE_RECOVERY_STORE`, else
-//! `$XDG_STATE_HOME/sigmaos/service-failure-recovery.db`.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! sigmaos-service-failure-recovery — failed-unit triage tool.
 
-use std::path::PathBuf;
+use service_failure_recovery as lib;
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
-
-use service_failure_recovery::{Event, Recovery, ServiceFailureRecovery};
-
-fn fail(msg: impl std::fmt::Display) -> ExitCode {
-    eprintln!("sigmaos-service-failure-recovery: {msg}");
-    ExitCode::FAILURE
-}
 
 fn usage() -> ! {
-    eprintln!(
-        "usage: sigmaos-service-failure-recovery [--store PATH] <command>\n\
-         \n\
-         commands:\n\
-         \x20 recovery add <id> <name> [kind] [detail]\n\
-         \x20 recovery list\n\
-         \x20 event add <id> <subject> [detail] [timestamp]\n\
-         \x20 event list\n\
-         \x20 stats"
-    );
+    eprintln!("usage: sigmaos-service-failure-recovery <cmd> [args]");
+    eprintln!("  failed                  list failed units");
+    eprintln!("  health <unit>           show failure health");
+    eprintln!("  triage                  triage all failed units + actions");
+    eprintln!("  plan <unit>             recommended recovery action");
     std::process::exit(2);
 }
 
-fn store_path(args: &[String]) -> Result<(PathBuf, Vec<String>), ExitCode> {
-    let mut path = std::env::var("SIGMAOS_SERVICE_FAILURE_RECOVERY_STORE")
-        .map(PathBuf::from)
-        .ok()
-        .or_else(|| {
-            std::env::var("XDG_STATE_HOME")
-                .ok()
-                .map(|d| PathBuf::from(d).join("sigmaos/service-failure-recovery.db"))
-        })
-        .or_else(|| {
-            std::env::var("HOME")
-                .ok()
-                .map(|h| PathBuf::from(h).join(".local/state/sigmaos/service-failure-recovery.db"))
-        })
-        .unwrap_or_else(|| PathBuf::from("service-failure-recovery.db"));
-    let mut rest = Vec::new();
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        if a == "--store" {
-            match it.next() {
-                Some(p) => path = PathBuf::from(p),
-                None => return Err(fail("--store requires a path")),
-            }
-        } else {
-            rest.push(a.clone());
-        }
+fn fmt_action(a: lib::RecoveryAction) -> &'static str {
+    match a {
+        lib::RecoveryAction::Restart => "restart",
+        lib::RecoveryAction::ResetAndStart => "reset-failed + start",
+        lib::RecoveryAction::ResetOnly => "reset-failed",
+        lib::RecoveryAction::Escalate => "ESCALATE",
     }
-    Ok((path, rest))
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "--help" || a == "-h") {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() < 2 {
         usage();
     }
-    let (path, rest) = match store_path(&args) {
-        Ok(v) => v,
-        Err(code) => return code,
-    };
-    let mut store = match ServiceFailureRecovery::load_from(&path) {
-        Ok(s) => s,
-        Err(e) => return fail(format!("cannot load {}: {e}", path.display())),
-    };
-    let (cmd, rest) = match rest.split_first() {
-        Some((c, sub)) => (c.as_str(), sub),
-        None => usage(),
-    };
-
-    let mut dirty = false;
-    match cmd {
-        "recovery" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, name) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(n)) => (i.clone(), n.clone()),
-                    _ => usage(),
-                };
-                let kind = rest.get(3).cloned().unwrap_or_else(|| "default".into());
-                let detail = rest.get(4).cloned().unwrap_or_default();
-                match store.add_recovery(Recovery {
-                    id,
-                    name,
-                    kind,
-                    detail,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
+    match args[1].as_str() {
+        "failed" => {
+            let units = lib::failed_units();
+            if units.is_empty() {
+                println!("no failed units");
+            } else {
+                for u in units {
+                    println!(
+                        "{} {} {} {} — {}",
+                        u.unit, u.load_state, u.active_state, u.sub_state, u.description
+                    );
                 }
             }
-            Some("list") => {
-                for it in store.recoverys() {
-                    println!("{}\t{}\t{}\t{}", it.id, it.name, it.kind, it.detail);
-                }
-            }
-            _ => usage(),
-        },
-        "event" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, subject) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(s)) => (i.clone(), s.clone()),
-                    _ => usage(),
-                };
-                let detail = rest.get(3).cloned().unwrap_or_default();
-                let timestamp = match rest.get(4) {
-                    Some(t) => match t.parse::<u64>() {
-                        Ok(v) => v,
-                        Err(_) => return fail(format!("invalid timestamp: {t}")),
-                    },
-                    None => now(),
-                };
-                match store.add_event(Event {
-                    id,
-                    subject,
-                    detail,
-                    timestamp,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
-                }
-            }
-            Some("list") => {
-                for e in store.events() {
-                    println!("{}\t{}\t{}\t{}", e.id, e.subject, e.timestamp, e.detail);
-                }
-            }
-            _ => usage(),
-        },
-        "stats" => {
-            println!("recoverys: {}", store.recovery_count());
-            println!("events: {}", store.event_count());
+            ExitCode::SUCCESS
         }
+        "health" if args.len() == 3 => match lib::unit_health(&args[2]) {
+            Some(h) => {
+                println!("unit: {}", h.unit);
+                println!("  result: {}", h.result);
+                println!("  exec_main_status: {}", h.exec_main_status);
+                println!("  restart: {} ({}us)", h.restart, h.restart_usec);
+                println!(
+                    "  start_limit: {}/{}us",
+                    h.start_limit_burst, h.start_limit_interval_usec
+                );
+                println!("  n_restarts: {}", h.n_restarts);
+                println!("  state: {}", h.active_state);
+                println!("  failed: {}", h.failed);
+                println!("  failure_kind: {:?}", h.failure_kind());
+                println!("  action: {}", fmt_action(h.recovery_action()));
+                ExitCode::SUCCESS
+            }
+            None => {
+                eprintln!("error: cannot query {}", args[2]);
+                ExitCode::FAILURE
+            }
+        },
+        "triage" => {
+            let t = lib::triage();
+            if t.is_empty() {
+                println!("no failed units");
+                return ExitCode::SUCCESS;
+            }
+            for (fu, health, action) in &t {
+                let kind = health
+                    .as_ref()
+                    .map(|h| format!("{:?}", h.failure_kind()))
+                    .unwrap_or_else(|| "unknown".into());
+                println!("{} [{}] -> {}", fu.unit, kind, fmt_action(*action));
+            }
+            let summary = lib::summarize(&t);
+            println!("---");
+            for (a, n) in summary {
+                println!("{}: {}", fmt_action(a), n);
+            }
+            ExitCode::SUCCESS
+        }
+        "plan" if args.len() == 3 => match lib::unit_health(&args[2]) {
+            Some(h) => {
+                println!("{}", fmt_action(h.recovery_action()));
+                ExitCode::SUCCESS
+            }
+            None => {
+                eprintln!("error: cannot query {}", args[2]);
+                ExitCode::FAILURE
+            }
+        },
         _ => usage(),
     }
-
-    if dirty {
-        if let Err(e) = store.save_to(&path) {
-            return fail(format!("cannot save {}: {e}", path.display()));
-        }
-    }
-    ExitCode::SUCCESS
 }
