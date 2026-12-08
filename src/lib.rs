@@ -232,7 +232,7 @@ pub fn unit_health(unit: &str) -> Option<UnitHealth> {
 
 /// Triage all failed units: fetch health + recommend action.
 pub fn triage() -> Vec<(FailedUnit, Option<UnitHealth>, RecoveryAction)> {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     failed_units()
         .into_iter()
         .map(|fu| {
