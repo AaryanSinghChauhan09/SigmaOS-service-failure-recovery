@@ -1,6 +1,6 @@
 ---
 name: sigmaos-service-failure-recovery-maintenance
-description: Maintain SigmaOS-service-failure-recovery (system): service failure recovery
+description: "Maintain SigmaOS-service-failure-recovery (system): service failure recovery"
 ---
 
 # SigmaOS-service-failure-recovery Maintenance & Parity Skill
