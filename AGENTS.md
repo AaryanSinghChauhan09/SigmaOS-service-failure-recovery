@@ -1,4 +1,4 @@
-# AGENTS.md — SigmaOS-abs
+# AGENTS.md — SigmaOS-service-failure-recovery
 
 ## Build & Test
 
