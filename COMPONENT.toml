@@ -7,7 +7,7 @@ description = "service failure recovery"
 upstream = []
 
 [contract]
-provides = ["component"]
+provides = ["sigmaos-service-failure-recovery"]
 depends_on = []
 
 [maturity]
