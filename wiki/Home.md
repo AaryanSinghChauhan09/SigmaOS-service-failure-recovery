@@ -4,7 +4,7 @@ service failure recovery
 
 ## Overview
 
-`SigmaOS-service-failure-recovery` is a SigmaOS component repository. It follows the fleet-wide
+`SigmaOS-service-failure-recovery` — service failure recovery. It follows the fleet-wide
 engineering principles: single responsibility, fail-fast errors, secure
 defaults, AAA-tested code, and SigmaOS identity only.
 
