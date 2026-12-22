@@ -4,7 +4,7 @@ service failure recovery
 
 ## Component contract
 
-- **Provides:** component
+- **Provides:** `sigmaos-service-failure-recovery`
 - **Maturity:** Implemented
 - **Language:** rust
 
