@@ -20,7 +20,7 @@ Use this skill whenever modifying `SigmaOS-service-failure-recovery` code, tests
 | **Language** | rust |
 | **License** | GPL-3.0-or-later |
 | **Tier** | Tier 2 |
-| **Provides** | "component" |
+| **Provides** | "sigmaos-service-failure-recovery" |
 | **Depends on** | None declared |
 
 ## 2. Current Status
